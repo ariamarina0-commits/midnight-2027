@@ -231,25 +231,42 @@ class Scenery:
         moon_x = int(self.columns * 0.85)
         moon_y = int(self.rows * 0.12)
 
-        moon = [
-            "    .---.",
-            "  .'     ",
-            " /       ",
-            "|        ",
-            "|        ",
-            " \\       ",
-            "  '.     ",
-            "    '---'",
-        ]
+        # New Year's Eve 2026
+        # Waning moon — approximately 38% illuminated
+        illumination = 0.38
 
-        for index, line in enumerate(moon):
+        radius_x = 7
+        radius_y = 3.5
 
-            self.renderer.draw_text(
-                line,
-                moon_x,
-                moon_y + index,
-                MOON_COLOR,
+        terminator = 2 * illumination - 1
+
+        for row in range(8):
+
+            ny = (row - radius_y) / radius_y
+
+            if abs(ny) > 1:
+                continue
+
+            half_width = math.sqrt(
+                max(0.0, 1.0 - ny * ny)
             )
+
+            for column in range(15):
+
+                nx = (column - radius_x) / radius_x
+
+                if abs(nx) > half_width:
+                    continue
+
+                # Illuminated left side.
+                if nx <= terminator * half_width:
+
+                    self.renderer.draw_char(
+                        "*",
+                        moon_x + column - 3,
+                        moon_y + row,
+                        MOON_COLOR,
+                    )
 
     
     def render_building(
