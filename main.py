@@ -1,5 +1,6 @@
-
+import asyncio
 import random
+import sys
 import pygame
 
 from config import (
@@ -23,6 +24,9 @@ from rendering.ascii_renderer import AsciiRenderer
 from rendering.scenery import Scenery
 from rendering.reflection_renderer import ReflectionRenderer
 from rendering.glow_renderer import GlowRenderer
+
+
+IS_WEB = sys.platform == "emscripten"
 
 
 class Application:
@@ -139,7 +143,8 @@ class Application:
 
                 if event.key == pygame.K_ESCAPE:
 
-                    self.running = False
+                    if not IS_WEB:
+                        self.running = False
 
                 # ----------------------------------
                 # AUTO-LAUNCH MODE
@@ -400,8 +405,6 @@ class Application:
                     firework
                 )
 
-            # Finale particle glow
-
             if self.finale.active:
 
                 self.glow.render_particles(
@@ -434,8 +437,6 @@ class Application:
             self.renderer
         )
 
-        # Flush all particle rendering batches
-
         self.renderer.flush_sparks()
 
         # ------------------------------------------
@@ -465,8 +466,6 @@ class Application:
                 intensity=0.8,
             )
 
-        # Finale particle reflections
-
         if self.finale.active:
 
             self.reflections.render_particles(
@@ -477,37 +476,40 @@ class Application:
 
         # ------------------------------------------
         # PERFORMANCE MONITORING
+        # Desktop only
         # ------------------------------------------
 
-        current_fps = self.clock.get_fps()
+        if not IS_WEB:
 
-        if self.finale.active:
+            current_fps = self.clock.get_fps()
 
-            mode = self.finale.current_stage
+            if self.finale.active:
 
-        elif self.choreography.active:
+                mode = self.finale.current_stage
 
-            mode = self.choreography.current_act
+            elif self.choreography.active:
 
-        elif self.auto_launch:
+                mode = self.choreography.current_act
 
-            mode = "AUTO"
+            elif self.auto_launch:
 
-        elif self.finale.finished:
+                mode = "AUTO"
 
-            mode = "SHOW COMPLETE"
+            elif self.finale.finished:
 
-        else:
+                mode = "SHOW COMPLETE"
 
-            mode = "MANUAL"
+            else:
 
-        pygame.display.set_caption(
-            f"{WINDOW_TITLE}"
-            f" | FPS: {current_fps:.1f}"
-            f" | Particles: {particle_count}"
-            f" | LOD: {self.renderer.quality_level}"
-            f" | Show: {mode}"
-        )
+                mode = "MANUAL"
+
+            pygame.display.set_caption(
+                f"{WINDOW_TITLE}"
+                f" | FPS: {current_fps:.1f}"
+                f" | Particles: {particle_count}"
+                f" | LOD: {self.renderer.quality_level}"
+                f" | Show: {mode}"
+            )
 
         # ------------------------------------------
         # DISPLAY PRESENTATION
@@ -516,10 +518,10 @@ class Application:
         pygame.display.flip()
 
     # ==============================================
-    # MAIN APPLICATION LOOP
+    # ASYNCHRONOUS APPLICATION LOOP
     # ==============================================
 
-    def run(self):
+    async def run(self):
 
         while self.running:
 
@@ -538,14 +540,32 @@ class Application:
 
             self.render()
 
+            # Yield control to the browser event loop.
+            # Required for WebAssembly / Pygbag.
+
+            await asyncio.sleep(0)
+
         pygame.quit()
 
 
 # ==================================================
-# ENTRY POINT
+# ASYNCHRONOUS ENTRY POINT
 # ==================================================
+
+async def main():
+
+    app = Application()
+
+    # Automatically start the complete show
+    # when running inside a web browser.
+
+    if IS_WEB:
+
+        app.start_choreography()
+
+    await app.run()
+
 
 if __name__ == "__main__":
 
-    app = Application()
-    app.run()
+    asyncio.run(main())
