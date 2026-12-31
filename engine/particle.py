@@ -33,6 +33,11 @@ class Particle:
     # Visual effects
     twinkle: bool = False
     fade_exponent: float = 0.65
+    secondary_delay: float | None = None
+    secondary_triggered: bool = field(
+        default=False,
+        init=False,
+    )
 
     # Internal state
     age: float = field(
@@ -58,6 +63,12 @@ class Particle:
     twinkle_speed: float = field(
         default=0.0,
         init=False,
+    )
+    
+    _brightness_cache: float | None = field(
+        default=None,
+        init=False,
+        repr=False,
     )
 
     def __post_init__(self) -> None:
@@ -135,6 +146,7 @@ class Particle:
 
         # Update lifetime
         self.age += dt
+        self._brightness_cache = None 
 
     @property
     def is_alive(self) -> bool:
@@ -179,4 +191,13 @@ class Particle:
             int(self.color[0] * brightness),
             int(self.color[1] * brightness),
             int(self.color[2] * brightness),
+        )
+    
+    @property
+    def should_explode(self) -> bool:
+        return(
+            self.secondary_delay is not None
+            and not self.secondary_triggered
+            and self.is_alive
+            and self.age >= self.secondary_delay
         )

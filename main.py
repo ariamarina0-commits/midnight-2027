@@ -1,3 +1,4 @@
+
 import random
 import pygame
 
@@ -10,17 +11,24 @@ from config import (
     MAX_ACTIVE_PARTICLES,
     MAX_ACTIVE_FIREWORKS,
     AUTO_LAUNCH_MIN_INTERVAL,
-    AUTO_LAUNCH_MAX_INTERVAL
+    AUTO_LAUNCH_MAX_INTERVAL,
+    GLOW_ENABLED,
 )
 
 from engine.simulation import Simulation
+from engine.choreography import Choreography
+from engine.finale import Finale
+
 from rendering.ascii_renderer import AsciiRenderer
 from rendering.scenery import Scenery
 from rendering.reflection_renderer import ReflectionRenderer
+from rendering.glow_renderer import GlowRenderer
+
 
 class Application:
 
     def __init__(self):
+
         pygame.init()
 
         self.screen = pygame.display.set_mode(
@@ -32,146 +40,422 @@ class Application:
         self.clock = pygame.time.Clock()
         self.running = True
 
+        # ==========================================
+        # SIMULATION SYSTEMS
+        # ==========================================
+
         self.simulation = Simulation()
+        self.choreography = Choreography()
+        self.finale = Finale()
+
+        self.finale_pending = False
+
+        # ==========================================
+        # RENDERING COMPONENTS
+        # ==========================================
+
         self.renderer = AsciiRenderer(self.screen)
+
+        self.glow = GlowRenderer(self.screen)
+
         self.scenery = Scenery(self.renderer)
+
         self.reflections = ReflectionRenderer(
             self.renderer,
             self.scenery.horizon,
         )
+
+        # ==========================================
+        # AUTO-LAUNCH CONFIGURATION
+        # ==========================================
+
         self.auto_launch = True
+
         self.launch_timer = 0.0
+
         self.launch_interval = AUTO_LAUNCH_MIN_INTERVAL
 
+    # ==============================================
+    # MODE MANAGEMENT
+    # ==============================================
+
+    @property
+    def show_active(self):
+
+        return (
+            self.choreography.active
+            or self.finale.active
+        )
+
+    def stop_show(self):
+
+        self.choreography.stop()
+        self.choreography.finished = False
+
+        self.finale.stop()
+
+        self.finale_pending = False
+
+    def clear_fireworks(self):
+
+        self.simulation.particles.clear()
+        self.simulation.fireworks.clear()
+
+    def start_choreography(self):
+
+        self.stop_show()
+        self.clear_fireworks()
+
+        self.auto_launch = False
+        self.launch_timer = 0.0
+
+        self.finale_pending = True
+
+        self.choreography.start()
+
+    def start_finale(self):
+
+        self.stop_show()
+        self.clear_fireworks()
+
+        self.auto_launch = False
+        self.launch_timer = 0.0
+
+        self.finale.start()
+
+    # ==============================================
+    # EVENT HANDLING
+    # ==============================================
+
     def handle_events(self):
+
         for event in pygame.event.get():
 
             if event.type == pygame.QUIT:
+
                 self.running = False
 
             elif event.type == pygame.KEYDOWN:
 
                 if event.key == pygame.K_ESCAPE:
+
                     self.running = False
 
-                elif event.key == pygame.K_SPACE:
-                    self.simulation.launch_firework()
+                # ----------------------------------
+                # AUTO-LAUNCH MODE
+                # ----------------------------------
 
                 elif event.key == pygame.K_a:
-                    self.auto_launch = (
-                        not self.auto_launch
-                    )
-                    
-                elif event.key == pygame.K_1:
-                    self.simulation.launch_firework(
-                        pattern="willow"
-                    )
 
-                elif event.key == pygame.K_2:
-                    self.simulation.launch_firework(
-                        pattern="chrysanthemum"
-                    )
+                    self.stop_show()
 
-                elif event.key == pygame.K_3:
-                    self.simulation.launch_firework(
-                        pattern="halo"
-                    )
+                    self.auto_launch = not self.auto_launch
 
-                elif event.key == pygame.K_4:
-                    self.simulation.launch_firework(
-                        pattern="double_burst"
-                    )
+                    self.launch_timer = 0.0
+
+                # ----------------------------------
+                # FULL CHOREOGRAPHY
+                # ----------------------------------
+
+                elif event.key == pygame.K_c:
+
+                    if self.show_active:
+
+                        self.stop_show()
+
+                    else:
+
+                        self.start_choreography()
+
+                # ----------------------------------
+                # STANDALONE FINALE
+                # ----------------------------------
+
+                elif event.key == pygame.K_f:
+
+                    if self.finale.active:
+
+                        self.stop_show()
+
+                    else:
+
+                        self.start_finale()
+
+                # ----------------------------------
+                # MANUAL FIREWORK CONTROLS
+                # ----------------------------------
+
+                elif not self.show_active:
+
+                    if event.key == pygame.K_SPACE:
+
+                        self.simulation.launch_firework()
+
+                    elif event.key == pygame.K_1:
+
+                        self.simulation.launch_firework(
+                            pattern="willow"
+                        )
+
+                    elif event.key == pygame.K_2:
+
+                        self.simulation.launch_firework(
+                            pattern="chrysanthemum"
+                        )
+
+                    elif event.key == pygame.K_3:
+
+                        self.simulation.launch_firework(
+                            pattern="halo"
+                        )
+
+                    elif event.key == pygame.K_4:
+
+                        self.simulation.launch_firework(
+                            pattern="double_burst"
+                        )
+
+            # --------------------------------------
+            # MOUSE CONTROLS
+            # --------------------------------------
 
             elif event.type == pygame.MOUSEBUTTONDOWN:
 
-                if event.button == 1:
+                if (
+                    event.button == 1
+                    and not self.show_active
+                ):
+
                     x, _ = event.pos
 
                     self.simulation.launch_firework(x)
 
-    
+    # ==============================================
+    # AUTO-LAUNCH SYSTEM
+    # ==============================================
+
+    def update_auto_launch(self, dt: float):
+
+        if not self.auto_launch or self.show_active:
+
+            return
+
+        self.launch_timer += dt
+
+        active_particles = len(
+            self.simulation.particles
+        )
+
+        active_fireworks = len(
+            self.simulation.fireworks
+        )
+
+        estimated_load = (
+            active_particles
+            + active_fireworks * 700
+        )
+
+        can_launch = (
+            estimated_load + 700
+            <= MAX_ACTIVE_PARTICLES
+            and active_fireworks
+            < MAX_ACTIVE_FIREWORKS
+        )
+
+        if self.launch_timer >= self.launch_interval:
+
+            if can_launch:
+
+                self.simulation.launch_firework()
+
+                self.launch_timer = 0.0
+
+                self.launch_interval = random.uniform(
+                    AUTO_LAUNCH_MIN_INTERVAL,
+                    AUTO_LAUNCH_MAX_INTERVAL,
+                )
+
+            else:
+
+                self.launch_timer = self.launch_interval
+
+    # ==============================================
+    # UPDATE
+    # ==============================================
+
     def update(self, dt: float):
 
-        if self.auto_launch:
+        # ------------------------------------------
+        # AUTOMATIC FIREWORKS
+        # ------------------------------------------
 
-            self.launch_timer += dt
+        self.update_auto_launch(dt)
 
-            active_particles = len(
+        # ------------------------------------------
+        # CHOREOGRAPHY
+        # ------------------------------------------
+
+        self.choreography.update(
+            dt,
+            self.simulation,
+        )
+
+        # ------------------------------------------
+        # FIREWORK PHYSICS
+        # ------------------------------------------
+
+        self.simulation.update(dt)
+
+        # ------------------------------------------
+        # CHOREOGRAPHY -> FINALE TRANSITION
+        # ------------------------------------------
+
+        if (
+            self.finale_pending
+            and self.choreography.finished
+        ):
+
+            self.finale_pending = False
+
+            self.finale.start()
+
+        # ------------------------------------------
+        # FINALE PARTICLE PHYSICS
+        # ------------------------------------------
+
+        self.finale.update(dt)
+
+        # ------------------------------------------
+        # ENVIRONMENTAL ANIMATION
+        # ------------------------------------------
+
+        self.scenery.update(dt)
+
+        self.reflections.update(dt)
+
+        # ------------------------------------------
+        # DYNAMIC CITY LIGHTING
+        # ------------------------------------------
+
+        light_particles = (
+            self.simulation.particles
+            + self.finale.particles
+        )
+
+        self.scenery.lighting.update(
+            light_particles,
+            dt,
+        )
+
+    # ==============================================
+    # RENDERING PIPELINE
+    # ==============================================
+
+    def render(self):
+
+        # ------------------------------------------
+        # FRAME INITIALIZATION
+        # ------------------------------------------
+
+        self.screen.fill(BACKGROUND_COLOR)
+
+        self.renderer.begin_frame()
+
+        self.glow.begin_frame()
+
+        self.reflections.begin_frame()
+
+        # ------------------------------------------
+        # ADAPTIVE LEVEL OF DETAIL
+        # ------------------------------------------
+
+        particle_count = (
+            len(self.simulation.particles)
+            + len(self.finale.particles)
+        )
+
+        self.renderer.update_quality(
+            particle_count
+        )
+
+        # ------------------------------------------
+        # LAYER 1: NIGHT SKY
+        # ------------------------------------------
+
+        self.scenery.render_sky()
+
+        # ------------------------------------------
+        # LAYER 2: ATMOSPHERIC GLOW
+        # ------------------------------------------
+
+        if GLOW_ENABLED:
+
+            self.glow.render_particles(
                 self.simulation.particles
             )
 
-            active_fireworks = len(
-                self.simulation.fireworks
-            )
+            for firework in self.simulation.fireworks:
 
-            # Reserve capacity for pending explosions
-            estimated_load = (
-                active_particles
-                + active_fireworks * 700
-            )
+                self.glow.render_firework(
+                    firework
+                )
 
-            can_launch = (
-                estimated_load + 700
-                <= MAX_ACTIVE_PARTICLES
-                and active_fireworks
-                < MAX_ACTIVE_FIREWORKS
-            )
+            # Finale particle glow
 
-            if self.launch_timer >= self.launch_interval:
+            if self.finale.active:
 
-                if can_launch:
+                self.glow.render_particles(
+                    self.finale.particles
+                )
 
-                    self.simulation.launch_firework()
+            self.glow.composite()
 
-                    self.launch_timer = 0.0
+        # ------------------------------------------
+        # LAYER 3: FIREWORK PARTICLES
+        # ------------------------------------------
 
-                    self.launch_interval = random.uniform(
-                        AUTO_LAUNCH_MIN_INTERVAL,
-                        AUTO_LAUNCH_MAX_INTERVAL,
-                    )
-
-                else:
-
-                    self.launch_timer = self.launch_interval
-
-        self.simulation.update(dt)
-        self.scenery.update(dt)
-        self.reflections.update(dt)
-
-
-    
-    def render(self):
-        self.screen.fill(BACKGROUND_COLOR)
-        self.renderer.begin_frame()
-
-        # Layer 1: Night sky
-        self.scenery.render_sky()
-
-        # Layer 2: Fireworks
         for particle in self.simulation.particles:
 
-            self.renderer.render_particle(particle)
+            self.renderer.render_particle(
+                particle
+            )
 
         for firework in self.simulation.fireworks:
 
-            self.renderer.render_firework(firework)
-        
+            self.renderer.render_firework(
+                firework
+            )
+
+        # ------------------------------------------
+        # LAYER 4: FINALE PARTICLES
+        # ------------------------------------------
+
+        self.finale.render(
+            self.renderer
+        )
+
+        # Flush all particle rendering batches
+
         self.renderer.flush_sparks()
 
-        # Layer 3: City and water
+        # ------------------------------------------
+        # LAYER 5: GOTHAM CITY & WATER
+        # ------------------------------------------
+
         self.scenery.render_foreground()
 
-        # Layer 4: Building reflections
+        # ------------------------------------------
+        # LAYER 6: WATER REFLECTIONS
+        # ------------------------------------------
+
         self.scenery.render_window_reflections(
             self.reflections
         )
 
-        # Layer 5: Firework reflections
         self.reflections.render_particles(
             self.simulation.particles
         )
 
-        # Layer 6: Rocket reflections
         for firework in self.simulation.fireworks:
 
             self.reflections.reflect_point(
@@ -180,15 +464,63 @@ class Application:
                 firework.color,
                 intensity=0.8,
             )
+
+        # Finale particle reflections
+
+        if self.finale.active:
+
+            self.reflections.render_particles(
+                self.finale.particles
+            )
+
+        self.reflections.flush()
+
+        # ------------------------------------------
+        # PERFORMANCE MONITORING
+        # ------------------------------------------
+
+        current_fps = self.clock.get_fps()
+
+        if self.finale.active:
+
+            mode = self.finale.current_stage
+
+        elif self.choreography.active:
+
+            mode = self.choreography.current_act
+
+        elif self.auto_launch:
+
+            mode = "AUTO"
+
+        elif self.finale.finished:
+
+            mode = "SHOW COMPLETE"
+
+        else:
+
+            mode = "MANUAL"
+
         pygame.display.set_caption(
-            f"{WINDOW_TITLE} | "
-            f"FPS: {self.clock.get_fps():.1f} | "
-            f"Particles: {len(self.simulation.particles)}"
+            f"{WINDOW_TITLE}"
+            f" | FPS: {current_fps:.1f}"
+            f" | Particles: {particle_count}"
+            f" | LOD: {self.renderer.quality_level}"
+            f" | Show: {mode}"
         )
+
+        # ------------------------------------------
+        # DISPLAY PRESENTATION
+        # ------------------------------------------
+
         pygame.display.flip()
 
+    # ==============================================
+    # MAIN APPLICATION LOOP
+    # ==============================================
 
     def run(self):
+
         while self.running:
 
             dt = min(
@@ -197,12 +529,23 @@ class Application:
             )
 
             self.handle_events()
+
+            if not self.running:
+
+                break
+
             self.update(dt)
+
             self.render()
 
         pygame.quit()
 
 
+# ==================================================
+# ENTRY POINT
+# ==================================================
+
 if __name__ == "__main__":
+
     app = Application()
     app.run()

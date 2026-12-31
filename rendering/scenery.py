@@ -14,9 +14,16 @@ from config import (
     WINDOW_LIGHT_COLOR,
     WINDOW_DARK_COLOR,
     WATER_COLOR,
+    GOTHAM_TOWER_HEIGHT,
+    GOTHAM_TOWER_WIDTH,
+    GOTHIC_ACCENT_COLOR,
+    TOWER_COLOR,
+    TOWER_WINDOW_COLOR,
 )
 
 from rendering.ascii_renderer import AsciiRenderer
+from rendering.lighting import CityLighting
+
 
 
 @dataclass
@@ -65,6 +72,7 @@ class Scenery:
                 distant=False
             )
         )
+        self.lighting = CityLighting()
 
     def generate_stars(self) -> list[Star]:
 
@@ -86,37 +94,78 @@ class Scenery:
             for _ in range(STAR_COUNT)
         ]
 
+    
     def generate_buildings(
         self,
         distant: bool,
     ) -> list[Building]:
 
         buildings = []
+
+        tower_start = (
+            self.columns - GOTHAM_TOWER_WIDTH
+        ) // 2
+
+        tower_end = (
+            tower_start + GOTHAM_TOWER_WIDTH
+        )
+
         column = 0
 
         while column < self.columns:
 
+            if not distant and tower_start <= column < tower_end:
+                column = tower_end + 2
+                continue
+
             if distant:
+
                 width = self.rng.randint(5, 10)
                 height = self.rng.randint(4, 9)
-                color = DISTANT_BUILDING_COLOR
-                roof = "flat"
 
-            else:
-                width = self.rng.randint(7, 15)
-                height = self.rng.randint(5, 12)
-                color = FOREGROUND_BUILDING_COLOR
+                color = DISTANT_BUILDING_COLOR
 
                 roof = self.rng.choice([
                     "flat",
+                    "stepped",
+                    "spire",
+                ])
+
+            else:
+
+                width = self.rng.randint(9, 17)
+                height = self.rng.randint(6, 12)
+
+                color = FOREGROUND_BUILDING_COLOR
+
+                roof = self.rng.choice([
+                    "gothic",
+                    "art_deco",
                     "spire",
                     "stepped",
                     "antenna",
                 ])
 
+                if column < tower_start:
+
+                    width = min(
+                        width,
+                        tower_start - column - 2,
+                    )
+
+            width = min(
+                width,
+                self.columns - column,
+            )
+
+            if width < 5:
+                column += max(1, width + 2)
+                continue
+
             windows = []
 
-            for y in range(1, height, 2):
+            for y in range(2, height, 2):
+
                 for x in range(2, width - 1, 3):
 
                     windows.append((
@@ -136,9 +185,18 @@ class Scenery:
                 )
             )
 
-            column += width + self.rng.randint(1, 4)
+            column += (
+                width + self.rng.randint(1, 3)
+            )
+
+        if not distant:
+
+            buildings.append(
+                self.create_landmark_tower()
+            )
 
         return buildings
+
 
     def update(self, dt: float) -> None:
         self.elapsed_time += dt
@@ -193,23 +251,42 @@ class Scenery:
                 MOON_COLOR,
             )
 
+    
     def render_building(
         self,
         building: Building,
         distant: bool,
     ) -> None:
 
+        import pygame
+
         x = building.column
         top = self.horizon - building.height
         width = building.width
-        color = building.color
 
-        # Occlude objects behind the building.
-        import pygame
+        center_x = (
+            x + width / 2
+        ) * self.renderer.cell_width
+
+        top_y = (
+            top * self.renderer.cell_height
+        )
+
+        color = self.lighting.illuminate(
+            center_x,
+            top_y,
+            building.color,
+        )
+
+        fill_color = (
+            (9, 12, 23)
+            if distant
+            else (6, 8, 16)
+        )
 
         pygame.draw.rect(
             self.renderer.screen,
-            (9, 12, 23) if distant else (6, 8, 16),
+            fill_color,
             (
                 x * self.renderer.cell_width,
                 top * self.renderer.cell_height,
@@ -219,7 +296,6 @@ class Scenery:
             ),
         )
 
-        # Building outline
         self.renderer.draw_text(
             "+" + "-" * (width - 2) + "+",
             x,
@@ -227,7 +303,10 @@ class Scenery:
             color,
         )
 
-        for row in range(top + 1, self.horizon):
+        for row in range(
+            top + 1,
+            self.horizon,
+        ):
 
             self.renderer.draw_char(
                 "|", x, row, color
@@ -237,16 +316,30 @@ class Scenery:
                 "|", x + width - 1, row, color
             )
 
-        # Windows
-        for wx, wy, lit in building.windows:
+        if not distant:
 
-            window_color = (
-                WINDOW_LIGHT_COLOR
-                if lit
-                else WINDOW_DARK_COLOR
+            self.render_facade(
+                building,
+                top,
+                color,
             )
 
+        for wx, wy, lit in building.windows:
+
+            if lit:
+
+                window_color = (
+                    TOWER_WINDOW_COLOR
+                    if building.roof == "landmark"
+                    else WINDOW_LIGHT_COLOR
+                )
+
+            else:
+
+                window_color = WINDOW_DARK_COLOR
+
             if distant:
+
                 window_color = tuple(
                     int(c * 0.45)
                     for c in window_color
@@ -259,13 +352,18 @@ class Scenery:
                 window_color,
             )
 
-        # Rooftop architecture
-        self.render_roof(building, top)
+        self.render_roof(
+            building,
+            top,
+            color,
+        )
 
+    
     def render_roof(
         self,
         building: Building,
         top: int,
+        color: tuple[int, int, int],
     ) -> None:
 
         center = (
@@ -273,9 +371,52 @@ class Scenery:
             + building.width // 2
         )
 
-        color = building.color
+        roof = []
 
-        if building.roof == "spire":
+        if building.roof == "landmark":
+
+            roof = [
+                "        |",
+                "        ^",
+                "       /|\\",
+                "      /_|_\\",
+                "     +--+--+",
+                "     |  :  |",
+                "   +-+--+--+-+",
+                "   |    :    |",
+            ]
+
+            for index, line in enumerate(roof):
+
+                self.renderer.draw_text(
+                    line,
+                    center - 8,
+                    top - len(roof) + index,
+                    color,
+                )
+
+            return
+
+        elif building.roof == "gothic":
+
+            roof = [
+                "^",
+                "/|\\",
+                "/_|_\\",
+                "|:::|",
+            ]
+
+        elif building.roof == "art_deco":
+
+            roof = [
+                "+-+",
+                "|:|",
+                "+---+",
+                "|:::|",
+                "+-----+",
+            ]
+
+        elif building.roof == "spire":
 
             roof = [
                 "^",
@@ -284,15 +425,6 @@ class Scenery:
                 "|___|",
             ]
 
-            for index, line in enumerate(roof):
-
-                self.renderer.draw_text(
-                    line,
-                    center - len(line) // 2,
-                    top - len(roof) + index,
-                    color,
-                )
-
         elif building.roof == "stepped":
 
             roof = [
@@ -300,15 +432,6 @@ class Scenery:
                 "+---+",
                 "+-----+",
             ]
-
-            for index, line in enumerate(roof):
-
-                self.renderer.draw_text(
-                    line,
-                    center - len(line) // 2,
-                    top - len(roof) + index,
-                    color,
-                )
 
         elif building.roof == "antenna":
 
@@ -326,6 +449,17 @@ class Scenery:
                 center,
                 top - 4,
                 (180, 45, 55),
+            )
+
+            return
+
+        for index, line in enumerate(roof):
+
+            self.renderer.draw_text(
+                line,
+                center - len(line) // 2,
+                top - len(roof) + index,
+                color,
             )
 
     def render_water(self) -> None:
@@ -410,4 +544,126 @@ class Scenery:
                     color=WINDOW_LIGHT_COLOR,
                     intensity=0.65,
                 )
+    
+    
+    def create_landmark_tower(self) -> Building:
+
+        width = GOTHAM_TOWER_WIDTH
+        height = GOTHAM_TOWER_HEIGHT
+
+        column = (
+            self.columns - width
+        ) // 2
+
+        windows = []
+
+        for y in range(2, height, 2):
+
+            for x in range(2, width - 1, 3):
+
+                windows.append((
+                    x,
+                    y,
+                    self.rng.random() < 0.65,
+                ))
+
+        return Building(
+            column=column,
+            width=width,
+            height=height,
+            roof="landmark",
+            color=TOWER_COLOR,
+            windows=windows,
+        )
+
+
+    def render_facade(
+        self,
+        building: Building,
+        top: int,
+        color: tuple[int, int, int],
+    ) -> None:
+
+        x = building.column
+        width = building.width
+
+        accent = tuple(
+            min(255, int(
+                (base + illuminated) / 2
+            ))
+            for base, illuminated in zip(
+                GOTHIC_ACCENT_COLOR,
+                color,
+            )
+        )
+
+        if building.roof == "landmark":
+
+            for offset in [
+                1,
+                width // 2,
+                width - 2,
+            ]:
+
+                for row in range(
+                    top + 1,
+                    self.horizon,
+                ):
+
+                    self.renderer.draw_char(
+                        "|",
+                        x + offset,
+                        row,
+                        accent,
+                    )
+
+            for row in [
+                top + 1,
+                top + building.height // 2,
+            ]:
+
+                self.renderer.draw_text(
+                    "+" + "=" * (width - 2) + "+",
+                    x,
+                    row,
+                    color,
+                )
+
+        elif building.roof == "gothic":
+
+            for row in range(
+                top + 1,
+                self.horizon,
+            ):
+
+                self.renderer.draw_char(
+                    "|",
+                    x + 1,
+                    row,
+                    accent,
+                )
+
+                self.renderer.draw_char(
+                    "|",
+                    x + width - 2,
+                    row,
+                    accent,
+                )
+
+        elif building.roof == "art_deco":
+
+            for offset in range(1, width - 1, 4):
+
+                for row in range(
+                    top + 1,
+                    self.horizon,
+                ):
+
+                    self.renderer.draw_char(
+                        "|",
+                        x + offset,
+                        row,
+                        accent,
+                    )
+
 

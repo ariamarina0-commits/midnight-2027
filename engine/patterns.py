@@ -2,7 +2,12 @@ import math
 import random
 
 from engine.particle import Particle
-
+from config import (
+    SECONDARY_PARTICLE_COUNT,
+    SECONDARY_EXPLOSION_CHANCE,
+    SECONDARY_MIN_DELAY,
+    SECONDARY_MAX_DELAY,
+)
 
 # ==========================================
 # CINEMATIC COLOR PALETTE
@@ -244,6 +249,60 @@ def champagne_double_burst(
         )
 
     return particles
+
+
+def assign_secondary_explosions(
+    particles: list[Particle],
+) -> None:
+
+    for particle in particles:
+
+        if random.random() < SECONDARY_EXPLOSION_CHANCE:
+
+            particle.secondary_delay = random.uniform(
+                SECONDARY_MIN_DELAY,
+                SECONDARY_MAX_DELAY,
+            )
+
+
+def secondary_burst(
+    x: float,
+    y: float,
+    parent_vx: float,
+    parent_vy: float,
+) -> list[Particle]:
+
+    particles = []
+
+    for _ in range(SECONDARY_PARTICLE_COUNT):
+
+        angle = random.uniform(0, math.tau)
+        speed = random.uniform(35, 85)
+
+        particles.append(
+            Particle(
+                x=x,
+                y=y,
+                vx=parent_vx * 0.35 + math.cos(angle) * speed,
+                vy=parent_vy * 0.35 + math.sin(angle) * speed,
+                color=random.choice([
+                    CHAMPAGNE,
+                    PEARL,
+                    SILVER,
+                    LILAC,
+                ]),
+                lifetime=random.uniform(0.6, 1.4),
+                gravity=35.0,
+                drag=0.8,
+                trail_length=0,
+                twinkle=True,
+                fade_exponent=0.45,
+            )
+        )
+
+    return particles
+
+
 
 
 # ==========================================

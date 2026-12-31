@@ -5,7 +5,13 @@ from config import (
     FONT_SIZE,
     ASCII_CHARS,
     PARTICLE_FONT_SIZE,
+    LOD_MEDIUM_THRESHOLD,
+    LOD_LOW_THRESHOLD,
+    LOD_HIGH_TRAIL_STRIDE,
+    LOD_MEDIUM_TRAIL_STRIDE,
+    LOD_LOW_TRAIL_STRIDE,
 )
+from itertools import islice
 
 
 class AsciiRenderer:
@@ -15,6 +21,8 @@ class AsciiRenderer:
 
         self.screen = screen
         self.spark_batch = []
+        self.trail_stride = LOD_HIGH_TRAIL_STRIDE
+        self.quality_level = "HIGH"
 
         # Scenery font
         self.font = pygame.font.SysFont(
@@ -38,6 +46,11 @@ class AsciiRenderer:
 
         self.rows = (
             screen.get_height() // self.cell_height
+        )
+        
+        self.color_lut = tuple(
+            min(255, round(value / 16) * 16)
+            for value in range(256)
         )
 
         # Independent glyph caches
@@ -152,9 +165,10 @@ class AsciiRenderer:
             return
 
         # Color quantization reduces cache size.
-        color = tuple(
-            min(255, round(c / 16) * 16)
-            for c in color
+        color = (
+            self.color_lut[color[0]],
+            self.color_lut[color[1]],
+            self.color_lut[color[2]],
         )
 
         key = (char, color)
@@ -184,37 +198,64 @@ class AsciiRenderer:
             )
         )
     
+    
     def render_particle(self, particle) -> None:
 
         brightness = particle.brightness
+
+        if brightness <= 0.08:
+            return
+
         trail_size = len(particle.trail)
 
-        for i, (x, y) in enumerate(particle.trail):
+        stride = self.trail_stride
 
-            # Sample every second trail point.
-            if i % 4 != 0:
-                continue
+        red, green, blue = particle.color
 
-            intensity = (
-                (i + 1) / trail_size
-                * brightness
-                * 0.65
+        # Render selected trail samples
+
+        if trail_size > 0:
+
+            trail_factor = (
+                brightness * 0.65 / trail_size
             )
 
-            if intensity < 0.08:
-                continue
-
-            color = tuple(
-                int(c * intensity)
-                for c in particle.color
+            samples = islice(
+                particle.trail,
+                0,
+                None,
+                stride,
             )
 
-            self.draw_spark(
-                "+" if intensity > 0.45 else ".",
-                x,
-                y,
-                color,
-            )
+            for index, (x, y) in enumerate(samples):
+
+                original_index = index * stride
+
+                intensity = (
+                    original_index + 1
+                ) * trail_factor
+
+                if intensity < 0.08:
+                    continue
+
+                color = (
+                    int(red * intensity),
+                    int(green * intensity),
+                    int(blue * intensity),
+                )
+
+                char = (
+                    "+" if intensity > 0.45 else "."
+                )
+
+                self.draw_spark(
+                    char,
+                    x,
+                    y,
+                    color,
+                )
+
+        # Render the primary particle
 
         if brightness > 0.8:
             char = "*"
@@ -222,17 +263,20 @@ class AsciiRenderer:
         elif brightness > 0.45:
             char = "+"
 
-        elif brightness > 0.08:
+        else:
             char = "."
 
-        else:
-            return
+        color = (
+            int(red * brightness),
+            int(green * brightness),
+            int(blue * brightness),
+        )
 
         self.draw_spark(
             char,
             particle.x,
             particle.y,
-            particle.current_color,
+            color,
         )
 
 
@@ -256,3 +300,23 @@ class AsciiRenderer:
             )
 
             self.spark_batch.clear()
+            
+    def update_quality(
+        self,
+        particle_count: int,
+        ) -> None:
+
+        if particle_count >= LOD_LOW_THRESHOLD:
+
+            self.trail_stride = LOD_LOW_TRAIL_STRIDE
+            self.quality_level = "LOW"
+
+        elif particle_count >= LOD_MEDIUM_THRESHOLD:
+
+            self.trail_stride = LOD_MEDIUM_TRAIL_STRIDE
+            self.quality_level = "MEDIUM"
+
+        else:
+
+            self.trail_stride = LOD_HIGH_TRAIL_STRIDE
+            self.quality_level = "HIGH"

@@ -2,11 +2,13 @@
 import random
 
 from config import (
-    WINDOW_WIDTH,
     WINDOW_HEIGHT,
+    WINDOW_WIDTH,
     WATER_LEVEL,
     ROCKET_MIN_SPEED,
     ROCKET_MAX_SPEED,
+    MAX_ACTIVE_PARTICLES,
+    SECONDARY_PARTICLE_COUNT,
 )
 
 from engine.particle import Particle
@@ -19,12 +21,15 @@ from engine.patterns import (
     SILVER,
     LAVENDER,
     CHAMPAGNE,
+    assign_secondary_explosions,
+    secondary_burst,
 )
 
 
 class Simulation:
 
     def __init__(self):
+
         self.particles: list[Particle] = []
         self.fireworks: list[Firework] = []
 
@@ -81,23 +86,60 @@ class Simulation:
     ) -> None:
 
         generator = PATTERNS[pattern]
-
         particles = generator(x, y)
 
+        if pattern != "halo":
+            assign_secondary_explosions(particles)
+
         self.particles.extend(particles)
-        print(f"Explosion pattern: {pattern}")
 
     def update(self, dt: float) -> None:
 
+        secondary_particles: list[Particle] = []
+
+        # Update existing particles
         for particle in self.particles:
             particle.update(dt)
 
+        # Remove expired particles
         self.particles = [
             particle
             for particle in self.particles
             if particle.is_alive
         ]
 
+        # Process secondary explosions
+        for particle in self.particles:
+
+            if not particle.should_explode:
+                continue
+
+            particle.secondary_triggered = True
+
+            estimated_load = (
+                len(self.particles)
+                + len(secondary_particles)
+                + len(self.fireworks) * 700
+            )
+
+            if (
+                estimated_load + SECONDARY_PARTICLE_COUNT
+                > MAX_ACTIVE_PARTICLES
+            ):
+                continue
+
+            secondary_particles.extend(
+                secondary_burst(
+                    particle.x,
+                    particle.y,
+                    particle.vx,
+                    particle.vy,
+                )
+            )
+
+        self.particles.extend(secondary_particles)
+
+        # Update rockets
         for firework in self.fireworks:
 
             firework.update(dt)
