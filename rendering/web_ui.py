@@ -180,7 +180,7 @@ class WebUI:
             )
 
             self.draw_centered_text(
-                "Built from scratch with Python",
+                "Built from love and excitement with Python",
                 self.small_font,
                 self.MUTED,
                 WINDOW_HEIGHT * 0.90,
