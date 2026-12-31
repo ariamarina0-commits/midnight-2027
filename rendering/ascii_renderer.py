@@ -10,6 +10,7 @@ from config import (
     LOD_HIGH_TRAIL_STRIDE,
     LOD_MEDIUM_TRAIL_STRIDE,
     LOD_LOW_TRAIL_STRIDE,
+    PARTICLE_BRIGHTNESS_MULTIPLIER,
 )
 from itertools import islice
 
@@ -201,7 +202,10 @@ class AsciiRenderer:
     
     def render_particle(self, particle) -> None:
 
-        brightness = particle.brightness
+        brightness = min(
+            1.0,
+            particle.brightness * PARTICLE_BRIGHTNESS_MULTIPLIER
+        )
 
         if brightness <= 0.08:
             return

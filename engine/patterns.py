@@ -13,16 +13,16 @@ from config import (
 # CINEMATIC COLOR PALETTE
 # ==========================================
 
-GOLD = (234, 196, 119)
-ANTIQUE_GOLD = (212, 175, 55)
-CHAMPAGNE = (255, 232, 173)
+GOLD = (255, 230, 165)
+ANTIQUE_GOLD = (250, 210, 110)
+CHAMPAGNE = (255, 248, 215)
 
-SILVER = (224, 230, 242)
-PLATINUM = (191, 203, 221)
-PEARL = (255, 245, 230)
+SILVER = (250, 252, 255)
+PLATINUM = (235, 242, 255)
+PEARL = (255, 253, 245)
 
-LAVENDER = (187, 160, 223)
-LILAC = (220, 198, 242)
+LAVENDER = (225, 205, 255)
+LILAC = (245, 230, 255)
 
 
 # ==========================================

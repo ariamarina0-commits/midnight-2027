@@ -32,7 +32,7 @@ class Particle:
 
     # Visual effects
     twinkle: bool = False
-    fade_exponent: float = 0.65
+    fade_exponent: float = 0.40
     secondary_delay: float | None = None
     secondary_triggered: bool = field(
         default=False,

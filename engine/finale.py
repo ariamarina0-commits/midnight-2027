@@ -1,8 +1,8 @@
 import math
 import random
-import pygame
-
 from dataclasses import dataclass
+
+import pygame
 
 from config import (
     WINDOW_WIDTH,
@@ -17,26 +17,25 @@ from config import (
     FINALE_SPRING_STRENGTH,
     FINALE_DAMPING,
     FINALE_GRAVITY,
+    PARTICLE_BRIGHTNESS_MULTIPLIER,
+    FINALE_EXPLOSION_MIN_SPEED,
+    FINALE_EXPLOSION_MAX_SPEED,
+    FINALE_EXPLOSION_DRAG,
+    FINALE_EXPLOSION_VERTICAL_SCALE
 )
 
-
-FINALE_COLORS = (
-    (234, 196, 119),
-    (255, 232, 173),
-    (212, 175, 55),
-    (255, 245, 230),
-    (224, 230, 242),
-    (187, 160, 223),
-)
-
-FINALE_COLOR_WEIGHTS = (
-    30, 30, 15, 10, 10, 5
+from engine.patterns import (
+    GOLD,
+    CHAMPAGNE,
+    SILVER,
+    PEARL,
+    LAVENDER,
+    LILAC,
 )
 
 
 @dataclass
 class FinaleParticle:
-
     x: float
     y: float
 
@@ -46,7 +45,7 @@ class FinaleParticle:
     vx: float
     vy: float
 
-    color: tuple[int, int, int]
+    color: tuple
 
     phase: float
     twinkle_speed: float
@@ -57,21 +56,19 @@ class FinaleParticle:
 class Finale:
 
     def __init__(self):
-
-        self.particles: list[FinaleParticle] = []
+        self.particles = []
 
         self.elapsed_time = 0.0
 
         self.active = False
         self.finished = False
-
         self.dissolving = False
 
         self.targets = self.create_targets()
 
-    # ==============================================
+    # ========================================
     # TARGET GENERATION
-    # ==============================================
+    # ========================================
 
     def create_targets(self):
 
@@ -87,52 +84,39 @@ class Finale:
             (255, 255, 255),
         )
 
-        mask = pygame.mask.from_surface(
-            text_surface
-        )
+        mask = pygame.mask.from_surface(text_surface)
 
-        width, height = mask.get_size()
+        width, height = text_surface.get_size()
 
-        offset_x = (
-            WINDOW_WIDTH - width
-        ) / 2
+        offset_x = (WINDOW_WIDTH - width) / 2
+        offset_y = WINDOW_HEIGHT * 0.23 - height / 2
 
-        offset_y = (
-            WINDOW_HEIGHT * 0.23
-            - height / 2
-        )
-
-        candidates = []
+        targets = []
 
         for y in range(0, height, 2):
-
             for x in range(0, width, 2):
 
                 if mask.get_at((x, y)):
-
-                    candidates.append(
+                    targets.append(
                         (
-                            offset_x + x,
-                            offset_y + y,
+                            x + offset_x,
+                            y + offset_y,
                         )
                     )
 
-        if len(candidates) > FINALE_PARTICLE_COUNT:
-
-            return random.sample(
-                candidates,
+        if len(targets) > FINALE_PARTICLE_COUNT:
+            targets = random.sample(
+                targets,
                 FINALE_PARTICLE_COUNT,
             )
 
-        return candidates
+        return targets
 
-    # ==============================================
-    # INITIALIZATION
-    # ==============================================
+    # ========================================
+    # FINALE LIFECYCLE
+    # ========================================
 
     def start(self):
-
-        self.particles.clear()
 
         self.elapsed_time = 0.0
 
@@ -140,41 +124,48 @@ class Finale:
         self.finished = False
         self.dissolving = False
 
+        self.particles.clear()
+
+        palette = [
+            GOLD,
+            CHAMPAGNE,
+            SILVER,
+            PEARL,
+            LAVENDER,
+            LILAC,
+        ]
+
+        weights = [
+            35,
+            25,
+            15,
+            10,
+            10,
+            5,
+        ]
+
         for target_x, target_y in self.targets:
 
             particle = FinaleParticle(
-
                 x=random.uniform(
                     50,
                     WINDOW_WIDTH - 50,
                 ),
-
                 y=random.uniform(
                     WINDOW_HEIGHT * 0.40,
                     WINDOW_HEIGHT * WATER_LEVEL,
                 ),
-
                 target_x=target_x,
                 target_y=target_y,
-
                 vx=random.uniform(-60, 60),
                 vy=random.uniform(-120, -30),
-
                 color=random.choices(
-                    FINALE_COLORS,
-                    weights=FINALE_COLOR_WEIGHTS,
+                    palette,
+                    weights=weights,
                     k=1,
                 )[0],
-
-                phase=random.uniform(
-                    0,
-                    math.tau,
-                ),
-
-                twinkle_speed=random.uniform(
-                    3,
-                    10,
-                ),
+                phase=random.uniform(0, math.tau),
+                twinkle_speed=random.uniform(3, 10),
             )
 
             self.particles.append(particle)
@@ -183,12 +174,15 @@ class Finale:
 
         self.active = False
         self.finished = False
+        self.dissolving = False
+
+        self.elapsed_time = 0.0
 
         self.particles.clear()
 
-    # ==============================================
-    # PARTICLE PHYSICS
-    # ==============================================
+    # ========================================
+    # ASSEMBLY PHYSICS
+    # ========================================
 
     def update_assembly(self, particle, dt):
 
@@ -211,12 +205,16 @@ class Finale:
         particle.x += particle.vx * dt
         particle.y += particle.vy * dt
 
+    # ========================================
+    # HOLD ANIMATION
+    # ========================================
+
     def update_hold(self, particle):
 
         particle.x = (
             particle.target_x
             + math.sin(
-                self.elapsed_time * 2
+                self.elapsed_time * 2.0
                 + particle.phase
             ) * 0.6
         )
@@ -224,30 +222,57 @@ class Finale:
         particle.y = (
             particle.target_y
             + math.cos(
-                self.elapsed_time * 2
+                self.elapsed_time * 2.0
                 + particle.phase
             ) * 0.6
         )
+
+    # ========================================
+    # GOLDEN RAIN
+    # ========================================
+
+        # ========================================
+    # GRAND FINALE EXPLOSION
+    # ========================================
 
     def begin_dissolve(self):
 
         self.dissolving = True
 
+        center_x = WINDOW_WIDTH / 2
+        center_y = WINDOW_HEIGHT * 0.23
+
         for particle in self.particles:
 
-            particle.vx = random.uniform(
-                -45,
-                45,
+            dx = particle.x - center_x
+            dy = particle.y - center_y
+
+            angle = math.atan2(dy, dx)
+
+            # Scatter particles in different directions.
+            angle += random.uniform(
+                -math.pi / 2,
+                math.pi / 2,
             )
 
-            particle.vy = random.uniform(
-                -35,
-                25,
+            speed = random.uniform(
+                FINALE_EXPLOSION_MIN_SPEED,
+                FINALE_EXPLOSION_MAX_SPEED,
+            )
+
+            particle.vx = math.cos(angle) * speed
+
+            particle.vy = (
+                math.sin(angle)
+                * speed
+                * FINALE_EXPLOSION_VERTICAL_SCALE
             )
 
     def update_dissolve(self, particle, dt):
 
-        damping = math.exp(-0.3 * dt)
+        damping = math.exp(
+            -FINALE_EXPLOSION_DRAG * dt
+        )
 
         particle.vx *= damping
         particle.vy *= damping
@@ -256,10 +281,9 @@ class Finale:
 
         particle.x += particle.vx * dt
         particle.y += particle.vy * dt
-
-    # ==============================================
-    # UPDATE
-    # ==============================================
+    # ========================================
+    # SIMULATION UPDATE
+    # ========================================
 
     def update(self, dt):
 
@@ -275,12 +299,12 @@ class Finale:
             + FINALE_HOLD_DURATION
         )
 
-        finale_end = (
+        dissolve_end = (
             hold_end
             + FINALE_DISSOLVE_DURATION
         )
 
-        if self.elapsed_time >= finale_end:
+        if self.elapsed_time >= dissolve_end:
 
             self.active = False
             self.finished = True
@@ -293,14 +317,13 @@ class Finale:
             self.elapsed_time >= hold_end
             and not self.dissolving
         ):
-
             self.begin_dissolve()
 
         for particle in self.particles:
 
             twinkle = (
-                0.80
-                + 0.20 * math.sin(
+                0.8
+                + 0.2 * math.sin(
                     self.elapsed_time
                     * particle.twinkle_speed
                     + particle.phase
@@ -309,10 +332,7 @@ class Finale:
 
             if self.elapsed_time < assembly_end:
 
-                self.update_assembly(
-                    particle,
-                    dt,
-                )
+                self.update_assembly(particle, dt)
 
                 particle.brightness = twinkle
 
@@ -324,23 +344,22 @@ class Finale:
 
             else:
 
-                self.update_dissolve(
-                    particle,
-                    dt,
-                )
+                self.update_dissolve(particle, dt)
 
-                progress = (
+                dissolve_progress = (
                     self.elapsed_time - hold_end
                 ) / FINALE_DISSOLVE_DURATION
 
-                particle.brightness = (
-                    twinkle
-                    * max(0.0, 1.0 - progress)
-                )
+                fade = max(
+                    0.0,
+                    1.0 - dissolve_progress,
+                ) ** 0.55
 
-    # ==============================================
-    # RENDERING
-    # ==============================================
+                particle.brightness = twinkle * fade
+
+    # ========================================
+    # ASCII RENDERING
+    # ========================================
 
     def render(self, renderer):
 
@@ -349,27 +368,30 @@ class Finale:
 
         for particle in self.particles:
 
-            brightness = particle.brightness
-
-            if brightness < 0.08:
-                continue
-
-            red, green, blue = particle.color
-
-            color = (
-                int(red * brightness),
-                int(green * brightness),
-                int(blue * brightness),
-            )
-
-            if brightness > 0.85:
+            # Preserve the original twinkle pattern.
+            if particle.brightness > 0.85:
                 char = "*"
 
-            elif brightness > 0.45:
+            elif particle.brightness > 0.45:
                 char = "+"
 
             else:
                 char = "."
+
+            # Enhance brightness without increasing glow.
+            brightness = min(
+                1.0,
+                particle.brightness
+                * PARTICLE_BRIGHTNESS_MULTIPLIER,
+            )
+
+            if brightness < 0.02:
+                continue
+
+            color = tuple(
+                int(channel * brightness)
+                for channel in particle.color
+            )
 
             renderer.draw_spark(
                 char,
@@ -377,6 +399,10 @@ class Finale:
                 particle.y,
                 color,
             )
+
+    # ========================================
+    # CURRENT STAGE
+    # ========================================
 
     @property
     def current_stage(self):
