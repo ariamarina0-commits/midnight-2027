@@ -153,10 +153,16 @@ class Particle:
 
         return self.age < self.lifetime
 
+    
     @property
     def brightness(self) -> float:
 
-        if self.lifetime <= 0.0:
+        if self._brightness_cache is not None:
+            return self._brightness_cache
+
+        if self.lifetime <= 0:
+
+            self._brightness_cache = 0.0
             return 0.0
 
         remaining = max(
@@ -164,23 +170,27 @@ class Particle:
             1.0 - self.age / self.lifetime,
         )
 
-        # Non-linear fading
-        brightness = remaining ** self.fade_exponent
+        brightness = (
+            remaining ** self.fade_exponent
+        )
 
-        # Spark twinkling
         if self.twinkle:
 
-            flicker = 0.75 + 0.25 * math.sin(
-                self.age * self.twinkle_speed
-                + self.twinkle_phase
+            brightness *= (
+                0.75
+                + 0.25 * math.sin(
+                    self.age * self.twinkle_speed
+                    + self.twinkle_phase
+                )
             )
 
-            brightness *= flicker
-
-        return max(
+        self._brightness_cache = max(
             0.0,
             min(1.0, brightness),
         )
+
+        return self._brightness_cache
+
 
     @property
     def current_color(self) -> tuple[int, int, int]:
