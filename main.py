@@ -19,11 +19,11 @@ from config import (
 from engine.simulation import Simulation
 from engine.choreography import Choreography
 from engine.finale import Finale
-
 from rendering.ascii_renderer import AsciiRenderer
 from rendering.scenery import Scenery
 from rendering.reflection_renderer import ReflectionRenderer
 from rendering.glow_renderer import GlowRenderer
+from rendering.web_ui import WebUI, WebState
 
 
 IS_WEB = sys.platform == "emscripten"
@@ -78,6 +78,11 @@ class Application:
         self.launch_timer = 0.0
 
         self.launch_interval = AUTO_LAUNCH_MIN_INTERVAL
+        
+        self.web_ui = WebUI(self.screen) if IS_WEB else None
+
+        if IS_WEB:
+            self.auto_launch = False
 
     # ==============================================
     # MODE MANAGEMENT
@@ -116,6 +121,8 @@ class Application:
         self.finale_pending = True
 
         self.choreography.start()
+        if self.web_ui is not None:
+            self.web_ui.start()
 
     def start_finale(self):
 
@@ -134,6 +141,23 @@ class Application:
     def handle_events(self):
 
         for event in pygame.event.get():
+            
+            if self.web_ui is not None:
+
+                if self.web_ui.handle_event(event):
+
+                    self.start_choreography()
+                    continue
+
+                if self.web_ui.state != WebState.PLAYING:
+
+                    if event.type == pygame.QUIT:
+                        self.running = False
+
+                    continue
+
+                if event.type != pygame.QUIT:
+                    continue
 
             if event.type == pygame.QUIT:
 
@@ -351,6 +375,15 @@ class Application:
             light_particles,
             dt,
         )
+        
+        if self.web_ui is not None:
+
+            if (
+                self.web_ui.state == WebState.PLAYING
+                and self.finale.finished
+            ):
+
+                self.web_ui.complete()
 
     # ==============================================
     # RENDERING PIPELINE
@@ -515,6 +548,9 @@ class Application:
         # DISPLAY PRESENTATION
         # ------------------------------------------
 
+        if self.web_ui is not None:
+
+            self.web_ui.render()
         pygame.display.flip()
 
     # ==============================================
@@ -555,13 +591,6 @@ class Application:
 async def main():
 
     app = Application()
-
-    # Automatically start the complete show
-    # when running inside a web browser.
-
-    if IS_WEB:
-
-        app.start_choreography()
 
     await app.run()
 
